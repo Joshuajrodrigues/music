@@ -1,0 +1,27 @@
+services:
+  musicbot:
+    build: .
+    user: 1000:1000
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - /srv/music/me:/app/music
+    networks:
+      - web
+
+  navidrome:
+    image: navidrome/navidrome:latest
+    user: 1000:1000 # must own the data folder and be able to read music folder(s). See Permissions below
+    restart: unless-stopped
+    environment:
+      # Optional: put your config options customization here. Examples:
+      ND_LOGLEVEL: debug
+    volumes:
+      - "./navidrome-data:/data"
+      - "/srv/music/me:/music:ro"
+    networks:
+      - web
+
+networks:
+  web:
+    external: true

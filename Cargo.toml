@@ -1,0 +1,10 @@
+[package]
+name = "musicbot"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+dotenvy = "0.15.7"
+rustigram = "0.12.0"
+tokio     = { version = "1", features = ["full"] }
