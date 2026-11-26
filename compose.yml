@@ -4,6 +4,8 @@ services:
     user: 1000:1000
     restart: unless-stopped
     env_file: .env
+    environment:
+      - XDG_CACHE_HOME=/tmp/.cache
     volumes:
       - /srv/music/me:/app/music
       - /srv/ytdlp/:/app/cookies

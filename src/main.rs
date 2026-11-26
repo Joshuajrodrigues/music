@@ -140,7 +140,7 @@ async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
         .split_once('\t')
         .unwrap_or(("Unknown Artist", meta_line.trim()));
 
-    let artist = raw_artist.trim();
+    let artist = clean_artist(raw_artist);
     let title = clean_title(raw_title);
     let formatted_name = format!("{artist} - {title}");
     let output_template = format!("{}/{formatted_name}.%(ext)s", dir.trim_end_matches('/'));
@@ -176,4 +176,12 @@ async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
     }
 
     Ok(formatted_name)
+}
+fn clean_artist(raw: &str) -> String {
+    raw.trim()
+        .strip_suffix("- Topic")
+        .or_else(|| raw.trim().strip_suffix("- topic"))
+        .unwrap_or(raw)
+        .trim()
+        .to_string()
 }
