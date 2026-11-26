@@ -1,6 +1,20 @@
 use std::path::PathBuf;
 
+use regex::Regex;
 use rustigram::prelude::*;
+use tokio::process::Command;
+
+static YOUTUBE_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+    Regex::new(r"(?:https?://)?(?:www\.)?(?:m\.)?(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/embed/|youtube\.com/shorts/|youtube\.com/live/)[\w-]{6,}").unwrap()
+});
+
+static TITLE_BRACKET_JUNK_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+    Regex::new(r"(?i)\s*[\(\[](?:[^)\]]*(?:official|music\s*video|m/?v|lyrics?|english\s*translation|eng\s*sub|color\s*coded|visualizer|audio|hd|hq|4k)[^)\]]*)[\)\]]").unwrap()
+});
+
+static TITLE_PIPE_JUNK_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+    Regex::new(r"(?i)\s*\|\s*(?:official\s*(?:music\s*)?video|official\s*audio|music\s*video|m/?v|lyrics?(?:\s*video)?|english\s*translation|eng\s*sub|visualizer|audio|hd|hq|4k).*$").unwrap()
+});
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -41,7 +55,6 @@ async fn echo(ctx: Context) -> BotResult<()> {
         .parse()
         .expect("ALLOWED_USER_ID must be a number");
 
-    println!("{:?}", ctx.from_id());
     if ctx.from_id() != Some(allowed_id) {
         return Ok(());
     }
@@ -60,7 +73,95 @@ async fn echo(ctx: Context) -> BotResult<()> {
             ctx.bot
                 .send_message(chat_id, format!("File Saved {name} !"))
                 .await?;
+        } else if let Some(text) = &message.text {
+            if let Some(url) = extract_youtube(text) {
+                ctx.bot
+                    .send_message(chat_id.clone(), "Downloading...")
+                    .await?;
+                match download_youtube(url, &dir).await {
+                    Ok(title) => {
+                        ctx.bot
+                            .send_message(chat_id, format!("Saved: {title}"))
+                            .await?;
+                    }
+                    Err(e) => {
+                        ctx.bot.send_message(chat_id, format!("Error: {e}")).await?;
+                    }
+                }
+            }
         }
     }
     Ok(())
+}
+
+fn extract_youtube(text: &str) -> Option<&str> {
+    YOUTUBE_RE.find(text).map(|m| m.as_str())
+}
+
+fn clean_title(raw: &str) -> String {
+    let no_brackets = TITLE_BRACKET_JUNK_RE.replace_all(raw, "");
+    let no_pipe_suffix = TITLE_PIPE_JUNK_RE.replace_all(&no_brackets, "");
+    let no_pipes = no_pipe_suffix.replace('|', " ");
+
+    no_pipes
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_matches(|c: char| c.is_whitespace() || c == '-')
+        .trim()
+        .to_string()
+}
+
+async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
+    tokio::fs::create_dir_all(dir).await?;
+
+    let meta_out = Command::new("yt-dlp")
+        .args(["--no-playlist", "--print", "%(channel)s\t%(title)s", url])
+        .output()
+        .await?;
+
+    if !meta_out.status.success() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&meta_out.stderr));
+    }
+
+    let meta_line = String::from_utf8_lossy(&meta_out.stdout);
+    let (raw_artist, raw_title) = meta_line
+        .trim()
+        .split_once('\t')
+        .unwrap_or(("Unknown Artist", meta_line.trim()));
+
+    let artist = raw_artist.trim();
+    let title = clean_title(raw_title);
+    let formatted_name = format!("{artist} - {title}");
+    let output_template = format!("{}/{formatted_name}.%(ext)s", dir.trim_end_matches('/'));
+    let ffmpeg_meta = format!("Metadata:-metadata artist=\"{artist}\" -metadata title=\"{title}\"");
+
+    let dl_out = Command::new("yt-dlp")
+        .args([
+            "--no-playlist",
+            "-f",
+            "bestaudio[acodec=opus]/bestaudio[ext=mp3]/bestaudio",
+            "-x",
+            "--audio-format",
+            "opus",
+            "--audio-quality",
+            "0",
+            "--embed-thumbnail",
+            "--embed-metadata",
+            "--postprocessor-args",
+            &ffmpeg_meta,
+            "--sponsorblock-remove",
+            "all",
+            "-o",
+            &output_template,
+            url,
+        ])
+        .output()
+        .await?;
+
+    if !dl_out.status.success() {
+        anyhow::bail!("{}", String::from_utf8_lossy(&dl_out.stderr));
+    }
+
+    Ok(formatted_name)
 }

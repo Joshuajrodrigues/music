@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 dotenvy = "0.15.7"
+regex = "1.13.2"
 rustigram = "0.12.0"
 tokio     = { version = "1", features = ["full"] }
