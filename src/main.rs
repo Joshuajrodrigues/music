@@ -115,7 +115,17 @@ fn clean_title(raw: &str) -> String {
 async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
     tokio::fs::create_dir_all(dir).await?;
 
+    let mut cookie_args: Vec<String> = Vec::new();
+    if let Ok(path) = std::env::var("COOKIES_FILE") {
+        if std::path::Path::new(&path).exists() {
+            cookie_args.push("--cookies".to_string());
+            cookie_args.push(path);
+        }
+    }
+
+    // 1. Fetch channel name and raw video title first
     let meta_out = Command::new("yt-dlp")
+        .args(&cookie_args)
         .args(["--no-playlist", "--print", "%(channel)s\t%(title)s", url])
         .output()
         .await?;
@@ -136,7 +146,9 @@ async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
     let output_template = format!("{}/{formatted_name}.%(ext)s", dir.trim_end_matches('/'));
     let ffmpeg_meta = format!("Metadata:-metadata artist=\"{artist}\" -metadata title=\"{title}\"");
 
+    // 2. Download best Opus (or fallback audio), embed thumbnail + cleaned tags
     let dl_out = Command::new("yt-dlp")
+        .args(&cookie_args)
         .args([
             "--no-playlist",
             "-f",

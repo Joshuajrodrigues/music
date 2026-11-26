@@ -1,11 +1,12 @@
 services:
   musicbot:
-    image: ghcr.io/joshuajrodrigues/music:sha256-ab4a3ad92d7a6dd9aae00186cf9db02e8a12eddb7b4637165a11c9d41a02bdde.sig
+    image: ghcr.io/joshuajrodrigues/music:main
     user: 1000:1000
     restart: unless-stopped
     env_file: .env
     volumes:
       - /srv/music/me:/app/music
+      - /srv/ytdlp/:/app/cookies
     networks:
       - web
 
