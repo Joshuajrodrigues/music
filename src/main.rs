@@ -124,9 +124,15 @@ async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
     }
 
     // 1. Fetch channel name and raw video title first
+    // 1. Fetch channel name, raw video title, and album
     let meta_out = Command::new("yt-dlp")
         .args(&cookie_args)
-        .args(["--no-playlist", "--print", "%(channel)s\t%(title)s", url])
+        .args([
+            "--no-playlist",
+            "--print",
+            "%(channel)s\t%(title)s\t%(album)s",
+            url,
+        ])
         .output()
         .await?;
 
@@ -135,16 +141,24 @@ async fn download_youtube(url: &str, dir: &str) -> anyhow::Result<String> {
     }
 
     let meta_line = String::from_utf8_lossy(&meta_out.stdout);
-    let (raw_artist, raw_title) = meta_line
-        .trim()
-        .split_once('\t')
-        .unwrap_or(("Unknown Artist", meta_line.trim()));
+    let mut parts = meta_line.trim().splitn(3, '\t');
+    let raw_artist = parts.next().unwrap_or("Unknown Artist");
+    let raw_title = parts.next().unwrap_or(meta_line.trim());
+    let raw_album = parts.next().unwrap_or("").trim();
 
     let artist = clean_artist(raw_artist);
     let title = clean_title(raw_title);
+    let album = if raw_album.is_empty() || raw_album == "NA" {
+        title.clone()
+    } else {
+        raw_album.to_string()
+    };
+
     let formatted_name = format!("{artist} - {title}");
     let output_template = format!("{}/{formatted_name}.%(ext)s", dir.trim_end_matches('/'));
-    let ffmpeg_meta = format!("Metadata:-metadata artist=\"{artist}\" -metadata title=\"{title}\"");
+    let ffmpeg_meta = format!(
+        "Metadata:-metadata artist=\"{artist}\" -metadata title=\"{title}\" -metadata album=\"{album}\""
+    );
 
     // 2. Download best Opus (or fallback audio), embed thumbnail + cleaned tags
     let dl_out = Command::new("yt-dlp")
