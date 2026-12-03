@@ -59,10 +59,16 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn start(ctx: Context) -> BotResult<()> {
-    if resolve_user_dir(ctx.from_id()).is_none() {
+    let Some(dir) = resolve_user_dir(ctx.from_id()) else {
         return Ok(());
-    }
-    if let Some(r) = ctx.reply("Hello Joshua!") {
+    };
+
+    let greet = if dir.ends_with("/me") {
+        "Joshua"
+    } else {
+        "Boo"
+    };
+    if let Some(r) = ctx.reply(format!("Hello {greet}!")) {
         r.await?;
     }
     Ok(())
