@@ -16,6 +16,32 @@ static TITLE_PIPE_JUNK_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new
     Regex::new(r"(?i)\s*\|\s*(?:official\s*(?:music\s*)?video|official\s*audio|music\s*video|m/?v|lyrics?(?:\s*video)?|english\s*translation|eng\s*sub|visualizer|audio|hd|hq|4k).*$").unwrap()
 });
 
+fn resolve_user_dir(from_id: Option<i64>) -> Option<String> {
+    let uid = from_id?;
+    let root = std::env::var("MUSIC_ROOT").unwrap_or_else(|_| "/app/music".to_string());
+    let root = root.trim_end_matches('/');
+
+    let owner_id: i64 = std::env::var("ALLOWED_USER_ID")
+        .expect("ALLOWED_USER_ID must be in .env")
+        .trim()
+        .parse()
+        .expect("ALLOWED_USER_ID must be a number");
+
+    if uid == owner_id {
+        return Some(format!("{root}/me"));
+    }
+
+    if let Ok(guest_raw) = std::env::var("ALLOWED_USER_ID2") {
+        if let Ok(guest_id) = guest_raw.trim().parse::<i64>() {
+            if uid == guest_id {
+                return Some(format!("{root}/boo"));
+            }
+        }
+    }
+
+    None
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
@@ -33,13 +59,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn start(ctx: Context) -> BotResult<()> {
-    let allowed_id: i64 = std::env::var("ALLOWED_USER_ID")
-        .expect("ALLOWED_USER_ID must be in .env")
-        .trim()
-        .parse()
-        .expect("ALLOWED_USER_ID must be a number");
-
-    if ctx.from_id() != Some(allowed_id) {
+    if resolve_user_dir(ctx.from_id()).is_none() {
         return Ok(());
     }
     if let Some(r) = ctx.reply("Hello Joshua!") {
@@ -49,16 +69,9 @@ async fn start(ctx: Context) -> BotResult<()> {
 }
 
 async fn echo(ctx: Context) -> BotResult<()> {
-    let allowed_id: i64 = std::env::var("ALLOWED_USER_ID")
-        .expect("ALLOWED_USER_ID must be in .env")
-        .trim()
-        .parse()
-        .expect("ALLOWED_USER_ID must be a number");
-
-    if ctx.from_id() != Some(allowed_id) {
+    let Some(dir) = resolve_user_dir(ctx.from_id()) else {
         return Ok(());
-    }
-    let dir = std::env::var("OUTPUT_DIR").expect("OUTPUT_DIR must be in .env");
+    };
     if let (Some(message), Some(chat_id)) = (ctx.message(), ctx.chat_id()) {
         if let Some(audio) = &message.audio {
             let name = audio.file_name.as_ref().unwrap();

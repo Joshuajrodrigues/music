@@ -22,6 +22,7 @@ services:
     volumes:
       - "./navidrome-data:/data"
       - "/srv/music/me:/music:ro"
+      - "/srv/music/boo:/music-boo:ro"
     networks:
       - web
 
